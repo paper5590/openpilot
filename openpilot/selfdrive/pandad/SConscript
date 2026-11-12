@@ -1,6 +1,12 @@
+import libusb
+
 Import('env', 'common', 'messaging')
 
-# libusb for the USB pandas (e.g. a pico-flexray) next to the internal SPI panda
+# libusb for the USB pandas (e.g. a pico-flexray) next to the internal SPI panda, vendored like every other library
+env = env.Clone()
+env['CPPPATH'] += [libusb.INCLUDE_DIR]
+env['LIBPATH'] += [libusb.LIB_DIR]
+
 libs = ['usb-1.0', common, messaging, 'pthread']
 panda = env.Library('panda', ['panda.cc', 'panda_comms.cc', 'spi.cc'])
 
