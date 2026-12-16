@@ -5,7 +5,7 @@
 #include "selfdrive/pandad/panda.h"
 
 struct PandaTest : public Panda {
-  PandaTest(int can_list_size, cereal::PandaState::PandaType hw_type);
+  PandaTest(uint32_t bus_offset, int can_list_size, cereal::PandaState::PandaType hw_type);
   void test_can_send();
   void test_can_recv(uint32_t chunk_size = 0);
   void test_chunked_can_recv();
@@ -17,7 +17,7 @@ struct PandaTest : public Panda {
   capnp::List<cereal::CanData>::Reader can_data_list;
 };
 
-PandaTest::PandaTest(int can_list_size_, cereal::PandaState::PandaType hw_type_) : can_list_size(can_list_size_), Panda() {
+PandaTest::PandaTest(uint32_t bus_offset_, int can_list_size_, cereal::PandaState::PandaType hw_type_) : Panda(bus_offset_), can_list_size(can_list_size_) {
   this->hw_type = hw_type_;
   int data_limit = ((hw_type == cereal::PandaState::PandaType::RED_PANDA) ? std::size(dlc_to_len) : 8);
   // prepare test data
@@ -28,15 +28,17 @@ PandaTest::PandaTest(int can_list_size_, cereal::PandaState::PandaType hw_type_)
     test_data[data_len] = bytes;
   }
 
-  // generate can messages for this panda
-  auto can_list = msg.initEvent().initSendcan(can_list_size);
+  // generate can messages for this panda, and as many for the other panda, which it must skip
+  auto can_list = msg.initEvent().initSendcan(can_list_size * 2);
   for (uint8_t i = 0; i < can_list_size; ++i) {
-    auto can = can_list[i];
     uint32_t id = i % data_limit;
     const std::string &dat = test_data[dlc_to_len[id]];
-    can.setAddress(i);
-    can.setSrc(i % 3);
-    can.setDat(kj::ArrayPtr((uint8_t *)dat.data(), dat.size()));
+    for (uint32_t offset : {bus_offset, bus_offset ^ PANDA_BUS_OFFSET}) {
+      auto can = can_list[i * 2 + (offset != bus_offset)];
+      can.setAddress(i);
+      can.setSrc(offset + i % 3);
+      can.setDat(kj::ArrayPtr((uint8_t *)dat.data(), dat.size()));
+    }
     total_pakets_size += sizeof(can_header) + dat.size();
   }
 
@@ -58,6 +60,7 @@ void PandaTest::test_can_send() {
     pckt_len = sizeof(can_header) + data_len;
 
     CHECK(header.addr == cnt);
+    CHECK(header.bus == cnt % 3);  // the panda's own bus number, without the bus offset
     CHECK(test_data.find(data_len) != test_data.end());
     const std::string &dat = test_data[data_len];
     CHECK(memcmp(dat.data(), &unpacked_data[pos + sizeof(can_header)], dat.size()) == 0);
@@ -89,6 +92,7 @@ void PandaTest::test_can_recv(uint32_t rx_chunk_size) {
   CHECK(frames.size() == can_list_size);
   for (int i = 0; i < frames.size(); ++i) {
     CHECK(frames[i].address == i);
+    CHECK(frames[i].src == bus_offset + i % 3);
     CHECK(test_data.find(frames[i].dat.size()) != test_data.end());
     const std::string &dat = test_data[frames[i].dat.size()];
     CHECK(memcmp(dat.data(), frames[i].dat.data(), dat.size()) == 0);
@@ -96,16 +100,19 @@ void PandaTest::test_can_recv(uint32_t rx_chunk_size) {
 }
 
 void test_can_protocol() {
-  for (auto hw_type : {cereal::PandaState::PandaType::DOS, cereal::PandaState::PandaType::RED_PANDA}) {
-    for (int can_list_size : {1, 3, 5, 10, 30, 60, 100, 200}) {
-      PandaTest send_test(can_list_size, hw_type);
-      send_test.test_can_send();
+  // the internal panda, and a second one (e.g. a pico-flexray) on buses 4-6
+  for (uint32_t bus_offset : {0U, (uint32_t)PANDA_BUS_OFFSET}) {
+    for (auto hw_type : {cereal::PandaState::PandaType::DOS, cereal::PandaState::PandaType::RED_PANDA}) {
+      for (int can_list_size : {1, 3, 5, 10, 30, 60, 100, 200}) {
+        PandaTest send_test(bus_offset, can_list_size, hw_type);
+        send_test.test_can_send();
 
-      PandaTest receive_test(can_list_size, hw_type);
-      receive_test.test_can_recv();
+        PandaTest receive_test(bus_offset, can_list_size, hw_type);
+        receive_test.test_can_recv();
 
-      PandaTest chunked_receive_test(can_list_size, hw_type);
-      chunked_receive_test.test_can_recv(0x40);
+        PandaTest chunked_receive_test(bus_offset, can_list_size, hw_type);
+        chunked_receive_test.test_can_recv(0x40);
+      }
     }
   }
 }

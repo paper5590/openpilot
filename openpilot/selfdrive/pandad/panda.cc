@@ -2,7 +2,9 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -12,20 +14,62 @@
 
 const bool PANDAD_MAXOUT = getenv("PANDAD_MAXOUT") != nullptr;
 
-Panda::Panda(std::string serial) {
-  handle = std::make_unique<PandaSpiHandle>(serial);
-  LOGW("connected to %s over SPI", serial.c_str());
+Panda::Panda(std::string serial, uint32_t bus_offset) : bus_offset(bus_offset) {
+  // try SPI first, then USB: with no serial given, the internal panda is the one we want
+#ifndef __APPLE__
+  try {
+    handle = std::make_unique<PandaSpiHandle>(serial);
+    LOGW("connected to %s over SPI", serial.c_str());
+  } catch (std::exception &e) {
+    handle = std::make_unique<PandaUsbHandle>(serial);
+    LOGW("connected to %s over USB", serial.c_str());
+  }
+#else
+  handle = std::make_unique<PandaUsbHandle>(serial);
+  LOGW("connected to %s over USB", serial.c_str());
+#endif
 
   hw_type = get_hw_type();
+
+  // v1.0 firmware answers the packet versions with two uint32 hashes, older firmware with three bytes
+  uint8_t versions[8] = {};
+  legacy_abi = handle->control_read(0xdd, 0, 0, versions, sizeof(versions)) == 3;
+
+  // a real panda always has a firmware signature
+  auto fw_sig = get_firmware_version();
+  emulated = fw_sig && std::all_of(fw_sig->begin(), fw_sig->end(), [](uint8_t b) { return b == 0; });
+  if (legacy_abi || emulated) {
+    LOGW("panda %s: legacy health packet %d, emulated %d", hw_serial().c_str(), legacy_abi, emulated);
+  }
+
   can_reset_communications();
+}
+
+bool Panda::connected() {
+  return handle->connected;
 }
 
 std::string Panda::hw_serial() {
   return handle->hw_serial;
 }
 
-std::vector<std::string> Panda::list() {
-  return PandaSpiHandle::list();
+// the internal panda (SPI) first, so it gets buses 0-2, then the USB pandas
+std::vector<std::string> Panda::list(bool usb_only) {
+  std::vector<std::string> serials;
+
+#ifndef __APPLE__
+  if (!usb_only) {
+    serials = PandaSpiHandle::list();
+  }
+#endif
+
+  for (const auto &s : PandaUsbHandle::list()) {
+    if (std::find(serials.begin(), serials.end(), s) == serials.end()) {
+      serials.push_back(s);
+    }
+  }
+
+  return serials;
 }
 
 void Panda::set_safety_model(cereal::CarParams::SafetyModel safety_model, uint16_t safety_param) {
@@ -41,7 +85,8 @@ std::string Panda::serial_read(int port_number) {
   char buffer[USBPACKET_MAX_SIZE] = {};
 
   while (true) {
-    int bytes_read = handle->control_read(0xb6, port_number, 0, (unsigned char *)buffer, USBPACKET_MAX_SIZE);
+    // pre-v1.0 firmware reads its debug log with 0xe0
+    int bytes_read = handle->control_read(legacy_abi ? 0xe0 : 0xb6, port_number, 0, (unsigned char *)buffer, USBPACKET_MAX_SIZE);
     if (bytes_read <= 0) {
       break;
     }
@@ -75,6 +120,41 @@ void Panda::set_ir_pwr(uint16_t ir_pwr) {
 
 std::optional<health_t> Panda::get_state() {
   health_t health {0};
+  if (legacy_abi) {
+    health_legacy_t legacy {0};
+    int err = handle->control_read(0xd2, 0, 0, (unsigned char*)&legacy, sizeof(legacy));
+    if (err < 0) {
+      return std::nullopt;
+    }
+
+    health.uptime_pkt = legacy.uptime_pkt;
+    health.voltage_pkt = (uint16_t)std::min(legacy.voltage_pkt, (uint32_t)UINT16_MAX);
+    health.current_pkt = (uint16_t)std::min(legacy.current_pkt, (uint32_t)UINT16_MAX);
+    health.safety_tx_blocked_pkt = legacy.safety_tx_blocked_pkt;
+    health.safety_rx_invalid_pkt = legacy.safety_rx_invalid_pkt;
+    health.tx_buffer_overflow_pkt = legacy.tx_buffer_overflow_pkt;
+    health.rx_buffer_overflow_pkt = legacy.rx_buffer_overflow_pkt;
+    health.faults_pkt = legacy.faults_pkt;
+    health.flags_pkt = (legacy.ignition_line_pkt ? HEALTH_FLAG_IGNITION_LINE : 0U) |
+                       (legacy.ignition_can_pkt ? HEALTH_FLAG_IGNITION_CAN : 0U) |
+                       (legacy.controls_allowed_pkt ? HEALTH_FLAG_CONTROLS_ALLOWED : 0U) |
+                       (legacy.power_save_enabled_pkt ? HEALTH_FLAG_POWER_SAVE_ENABLED : 0U) |
+                       (legacy.heartbeat_lost_pkt ? HEALTH_FLAG_HEARTBEAT_LOST : 0U) |
+                       (legacy.safety_rx_checks_invalid_pkt ? HEALTH_FLAG_SAFETY_RX_CHECKS_INVALID : 0U) |
+                       (legacy.som_reset_triggered ? HEALTH_FLAG_SOM_RESET_TRIGGERED : 0U);
+    health.car_harness_status_pkt = legacy.car_harness_status_pkt;
+    health.safety_mode_pkt = legacy.safety_mode_pkt;
+    health.safety_param_pkt = legacy.safety_param_pkt;
+    health.fault_status_pkt = legacy.fault_status_pkt;
+    health.alternative_experience_pkt = legacy.alternative_experience_pkt;
+    health.interrupt_load_pkt = (uint8_t)std::clamp(std::lround(legacy.interrupt_load_pkt * 255.0f), 0L, 255L);
+    health.fan_power = legacy.fan_power;
+    health.spi_error_count_pkt = legacy.spi_error_count_pkt;
+    health.sbu1_voltage_mV = legacy.sbu1_voltage_mV;
+    health.sbu2_voltage_mV = legacy.sbu2_voltage_mV;
+    return health;
+  }
+
   int err = handle->control_read(0xd2, 0, 0, (unsigned char*)&health, sizeof(health));
   return err >= 0 ? std::make_optional(health) : std::nullopt;
 }
@@ -98,6 +178,10 @@ std::optional<std::vector<uint8_t>> Panda::get_firmware_version() {
 
 
 bool Panda::up_to_date() {
+  // there's no panda firmware to update on a panda-compatible device
+  if (emulated) {
+    return true;
+  }
   if (auto fw_sig = get_firmware_version()) {
     for (auto fn : { "panda.bin.signed", "panda_h7.bin.signed" }) {
       auto content = util::read_file(std::string("../../../panda/board/obj/") + fn);
@@ -144,7 +228,7 @@ void Panda::pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data
   for (const auto &cmsg : can_data_list) {
     // check if the message is intended for this panda
     uint8_t bus = cmsg.getSrc();
-    if (bus >= PANDA_BUS_OFFSET) {
+    if (bus < bus_offset || bus >= (bus_offset + PANDA_BUS_OFFSET)) {
       continue;
     }
     auto can_data = cmsg.getDat();
@@ -156,7 +240,7 @@ void Panda::pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data
     header.addr = cmsg.getAddress();
     header.extended = (cmsg.getAddress() >= 0x800) ? 1 : 0;
     header.data_len_code = data_len_code;
-    header.bus = bus;
+    header.bus = bus - bus_offset;
     header.checksum = 0;
 
     memcpy(&send_buf[pos], (uint8_t *)&header, sizeof(can_header));
@@ -229,7 +313,7 @@ bool Panda::unpack_can_buffer(uint8_t *data, uint32_t &size, std::vector<can_fra
 
     can_frame &canData = out_vec.emplace_back();
     canData.address = header.addr;
-    canData.src = header.bus;
+    canData.src = header.bus + bus_offset;
     if (header.rejected) {
       canData.src += CAN_REJECTED_BUS_OFFSET;
     }
