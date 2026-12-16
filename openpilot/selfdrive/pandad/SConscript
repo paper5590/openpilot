@@ -1,11 +1,14 @@
 import libusb
 
-Import('env', 'common', 'messaging')
+Import('env', 'arch', 'common', 'messaging')
 
 # libusb for the USB pandas (e.g. a pico-flexray) next to the internal SPI panda, vendored like every other library
 env = env.Clone()
 env['CPPPATH'] += [libusb.INCLUDE_DIR]
 env['LIBPATH'] += [libusb.LIB_DIR]
+if arch == "Darwin":
+  # the static libusb uses IOKit on macOS
+  env['FRAMEWORKS'] = ['CoreFoundation', 'IOKit', 'Security']
 
 libs = ['usb-1.0', common, messaging, 'pthread']
 panda = env.Library('panda', ['panda.cc', 'panda_comms.cc', 'spi.cc'])
