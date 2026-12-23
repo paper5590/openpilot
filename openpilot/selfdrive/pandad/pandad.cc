@@ -23,7 +23,8 @@
 // - The internal panda (SPI) is always the first panda, on buses 0-2
 // - The other pandas (USB, e.g. a pico-flexray) follow, sorted by type, then serial (see pandad.py)
 // Connecting:
-// - If a panda connection is dropped, pandad exits and pandad.py reconnects to all pandas
+// - If a panda connection is dropped, pandad exits and pandad.py reconnects to all pandas. A dropped pico-flexray
+//   (see Panda::emulated) reconnects once the ignition is off
 // - If a panda is added, we only reconnect while the ignition is off
 // CAN buses:
 // - Each panda has its block of PANDA_BUS_OFFSET buses: the second panda uses 4, 5 and 6
@@ -43,7 +44,8 @@ ExitHandler do_exit;
 
 bool check_all_connected(const std::vector<Panda *> &pandas) {
   for (const auto &panda : pandas) {
-    if (!panda->connected()) {
+    // losing a FlexRay recorder only ends the recording, the car keeps its internal panda
+    if (!panda->connected() && !panda->emulated) {
       do_exit = true;
       return false;
     }
@@ -303,7 +305,7 @@ void process_panda_state(const std::vector<Panda *> &pandas, PubMaster *pm, bool
   // a USB panda plugged in while the ignition is off: reconnect, so pandad.py picks it up
   if (!ignition_opt.value()) {
     for (const std::string &s : Panda::list(true)) {
-      if (std::none_of(pandas.begin(), pandas.end(), [&](Panda *p) { return p->hw_serial() == s; })) {
+      if (std::none_of(pandas.begin(), pandas.end(), [&](Panda *p) { return p->hw_serial() == s && p->connected(); })) {
         LOGW("Reconnecting to new panda: %s", s.c_str());
         do_exit = true;
         break;
@@ -484,10 +486,16 @@ void pandad_main_thread(std::vector<std::string> serials) {
 
   // connect to all pandas, in bus order
   std::vector<Panda *> pandas;
+  int failed = 0;
   for (size_t i = 0; i < serials.size() && !do_exit; /**/) {
     Panda *p = connect(serials[i], i);
     if (!p) {
       util::sleep_for(100);
+      // the internal panda doesn't wait forever for a USB one
+      if (i > 0 && ++failed >= 20) {
+        LOGE("can't connect to %s, going on without it", serials[i].c_str());
+        break;
+      }
       continue;
     }
 

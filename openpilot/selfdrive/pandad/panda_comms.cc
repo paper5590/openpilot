@@ -60,8 +60,11 @@ PandaUsbHandle::PandaUsbHandle(std::string serial) {
     libusb_detach_kernel_driver(dev_handle, 0);
   }
 
-  err = libusb_set_configuration(dev_handle, 1);
-  if (err != 0) { goto fail; }
+  // setting it again fails while a kernel driver has another interface, like the serial console of a pico-flexray
+  if (int config = 0; libusb_get_configuration(dev_handle, &config) != 0 || config != 1) {
+    err = libusb_set_configuration(dev_handle, 1);
+    if (err != 0) { goto fail; }
+  }
 
   err = libusb_claim_interface(dev_handle, 0);
   if (err != 0) { goto fail; }
@@ -77,7 +80,7 @@ fail:
 }
 
 PandaUsbHandle::~PandaUsbHandle() {
-  std::lock_guard lk(hw_lock);
+  std::scoped_lock lk(hw_lock, recv_lock);
   cleanup();
   connected = false;
 }
@@ -209,20 +212,15 @@ int PandaUsbHandle::bulk_read(unsigned char endpoint, unsigned char* data, int l
     return 0;
   }
 
-  std::lock_guard lk(hw_lock);
+  std::lock_guard lk(recv_lock);
 
-  do {
-    err = libusb_bulk_transfer(dev_handle, endpoint, data, length, &transferred, timeout);
-
-    if (err == LIBUSB_ERROR_TIMEOUT) {
-      break; // timeout is okay to exit, recv still happened
-    } else if (err == LIBUSB_ERROR_OVERFLOW) {
-      LOGE_100("overflow got 0x%x", transferred);
-    } else if (err != 0) {
-      handle_usb_issue(err, __func__);
-    }
-
-  } while (err != 0 && connected);
+  // not retried: every caller reads again
+  err = libusb_bulk_transfer(dev_handle, endpoint, data, length, &transferred, timeout);
+  if (err == LIBUSB_ERROR_OVERFLOW) {
+    LOGE_100("overflow got 0x%x", transferred);
+  } else if (err != 0 && err != LIBUSB_ERROR_TIMEOUT) {  // on a timeout, what was received still counts
+    handle_usb_issue(err, __func__);
+  }
 
   return transferred;
 }
