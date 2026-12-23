@@ -208,6 +208,14 @@ void Panda::set_can_fd_auto(uint16_t bus, bool enabled) {
   handle->control_write(0xe8, bus, enabled);
 }
 
+void Panda::set_can_data_speed(uint16_t bus, uint16_t speed_kbps) {
+  handle->control_write(0xf9, bus, speed_kbps * 10);
+}
+
+void Panda::set_obd_can_mode(bool enabled) {
+  handle->control_write(0xdb, enabled, 0);
+}
+
 
 static uint8_t len_to_dlc(uint8_t len) {
   if (len <= 8) {

@@ -22,6 +22,7 @@ private:
   bool log_once_ = false;
   bool safety_configured_ = false;
   bool prev_obd_multiplexing_ = false;
+  bool flexray_box_ = false;
   std::vector<Panda *> pandas_;
   Params params_;
 };

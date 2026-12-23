@@ -110,6 +110,8 @@ public:
   void set_power_saving(bool power_saving);
   void send_heartbeat(bool engaged);
   void set_can_fd_auto(uint16_t bus, bool enabled);
+  void set_can_data_speed(uint16_t bus, uint16_t speed_kbps);  // also enables CAN-FD
+  void set_obd_can_mode(bool enabled);  // bus 1 on the OBD pins
   void can_send(const capnp::List<cereal::CanData>::Reader &can_data_list);
   bool can_receive(std::vector<can_frame>& out_vec);
   void can_reset_communications();
@@ -119,7 +121,7 @@ protected:
   uint8_t receive_buffer[RECV_SIZE + sizeof(can_header) + 64];
   uint32_t receive_buffer_size = 0;
 
-  Panda(uint32_t bus_offset) : bus_offset(bus_offset) {}
+  Panda(uint32_t bus_offset, std::unique_ptr<PandaCommsHandle> handle = nullptr) : handle(std::move(handle)), bus_offset(bus_offset) {}
   void pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data_list,
                          std::function<void(uint8_t *, size_t)> write_func);
   bool unpack_can_buffer(uint8_t *data, uint32_t &size, std::vector<can_frame> &out_vec);

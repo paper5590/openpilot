@@ -1,6 +1,7 @@
 #include "selfdrive/pandad/pandad.h"
 #include "openpilot/cereal/messaging/messaging.h"
 #include "common/swaglog.h"
+#include "selfdrive/pandad/flexray_box_link.h"
 
 void PandaSafety::configureSafetyMode(bool is_onroad) {
   if (is_onroad && !safety_configured_) {
@@ -16,6 +17,11 @@ void PandaSafety::configureSafetyMode(bool is_onroad) {
     initialized_ = false;
     safety_configured_ = false;
     log_once_ = false;
+    flexray_box_ = false;
+  }
+
+  if (flexray_box_) {
+    update_flexray_box_link(pandas_[0]);
   }
 }
 
@@ -78,5 +84,10 @@ void PandaSafety::setSafetyMode(const std::string &params_string) {
     LOGW("panda %zu: setting safety model: %d, param: %d, alternative experience: %d", i, (int)safety_model, safety_param, alternative_experience);
     pandas_[i]->set_alternative_experience(alternative_experience);
     pandas_[i]->set_safety_model(safety_model, safety_param);
+
+    // only the internal panda reaches the OBD port
+    if (i == 0) {
+      flexray_box_ = uses_flexray_box(safety_model, safety_param);
+    }
   }
 }

@@ -17,3 +17,4 @@ env.Program('pandad', ['main.cc', 'pandad.cc', 'panda_safety.cc'], LIBS=[panda] 
 
 if GetOption('extras'):
   env.Program('tests/test_pandad_canprotocol', ['tests/test_pandad_canprotocol.cc'], LIBS=[panda] + libs)
+  env.Program('tests/test_flexray_box_link', ['tests/test_flexray_box_link.cc'], LIBS=[panda] + libs)
