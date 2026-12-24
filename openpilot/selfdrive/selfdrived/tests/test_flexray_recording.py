@@ -9,48 +9,36 @@ from opendbc.car.flexray_box import RecordingStatus
 from opendbc.car.structs import car
 from openpilot.selfdrive.car.card import Car
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager
-from openpilot.selfdrive.selfdrived.flexray_recording import FlexrayRecordingAlert
+from openpilot.selfdrive.selfdrived.flexray_recording import flexray_recording_alerts
 
 
 class TestFlexrayRecordingAlert(unittest.TestCase):
   def setUp(self):
-    self.recording_alert = FlexrayRecordingAlert()
     self.AM = AlertManager()
     self.frame = 0
 
   def _step(self, alive=True, **recording):
     msg = messaging.new_message('flexrayRecording')
     msg.flexrayRecording = recording
-    self.AM.add_many(self.frame, self.recording_alert.update(msg.as_reader().flexrayRecording, alive))
+    self.AM.add_many(self.frame, flexray_recording_alerts(msg.as_reader().flexrayRecording, alive))
     self.AM.process_alerts(self.frame, set())
     self.frame += 1
     return self.AM.current_alert.alert_text_1, self.AM.current_alert.alert_text_2
 
-  def test_not_shown_when_off_or_starting(self):
-    for state in ('off', 'starting'):
-      self.assertEqual(self._step(state=state), ("", ""))
+  def test_only_problems_are_shown(self):
+    for state in ('off', 'starting', 'ok'):
+      self.assertEqual(self._step(state=state, framesFound=90, framesRecorded=61, rate=12.4), ("", ""))
 
   def test_not_shown_without_messages(self):
     self.assertEqual(self._step(alive=False, state='failed'), ("", ""))
 
-  def test_ok_is_shown_for_ten_seconds(self):
-    ok = {'state': 'ok', 'framesFound': 58, 'framesRecorded': 58, 'rate': 12.4}
-    for _ in range(1000):
-      self.assertEqual(self._step(**ok), ("FlexRay Recording", "58 messages, 12 times per second"))
-    for _ in range(30):
-      self._step(**ok)
-    self.assertEqual(self._step(**ok), ("", ""))
-
-  def test_taking_turns(self):
-    self.assertEqual(self._step(state='ok', framesFound=90, framesRecorded=61, rate=12.4)[1], "61 of 90 messages at a time")
-
   def test_problems_stay_on_screen(self):
     for _ in range(2000):
       self.assertEqual(self._step(state='degraded', framesFound=58, framesRecorded=58, rate=9.8, lost=0.21),
-                       ("FlexRay Recording Incomplete", "21% lost, 10 times per second"))
+                       ("Some FlexRay Messages Not Saved", "21% lost, 10 times per second"))
     for _ in range(2000):
       text = self._step(state='failed')
-    self.assertEqual(text, ("FlexRay Not Recording", "No FlexRay data from the box"))
+    self.assertEqual(text, ("FlexRay Messages Not Saved", "No FlexRay data from the box"))
 
 
 class TestFlexrayRecordingMessage(OpenpilotTestCase):
