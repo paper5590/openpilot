@@ -17,6 +17,7 @@
 #include "common/timing.h"
 #include "common/util.h"
 #include "common/hardware/hw.h"
+#include "selfdrive/pandad/flexray_box_link.h"
 
 // -- Multi-panda conventions --
 // Ordering:
@@ -107,13 +108,16 @@ void can_send_thread(std::vector<Panda *> pandas, bool fake_send) {
   }
 }
 
-void can_recv(const std::vector<Panda *> &pandas, PubMaster *pm) {
+void can_recv(const std::vector<Panda *> &pandas, PubMaster *pm, FlexrayBoxCopy *flexray_copy) {
   static std::vector<can_frame> raw_can_data;
   {
     raw_can_data.clear();
     bool valid = true;
     for (const auto &panda : pandas) {
       valid &= panda->can_receive(raw_can_data);
+    }
+    if (flexray_copy != nullptr) {
+      flexray_copy->update(raw_can_data);
     }
 
     MessageBuilder msg;
@@ -411,13 +415,16 @@ void pandad_run(std::vector<Panda *> &pandas) {
   SubMaster sm({"selfdriveState", "deviceState"});
   PubMaster pm({"can", "pandaStates", "peripheralState"});
   PandaSafety panda_safety(pandas);
+  FlexrayBoxCopy flexray_copy;
   Panda *peripheral_panda = pandas[0];
   bool engaged = false;
   bool is_onroad = false;
 
   // Main loop: receive CAN first, then process lower priority panda and peripheral state.
   while (!do_exit && check_all_connected(pandas)) {
-    can_recv(pandas, &pm);
+    // over USB the same buses have everything
+    const bool flexray_usb = std::any_of(pandas.begin(), pandas.end(), [](Panda *p) { return p->emulated && p->connected(); });
+    can_recv(pandas, &pm, panda_safety.flexrayBox() && !flexray_usb ? &flexray_copy : nullptr);
 
     // Process peripheral state at 20 Hz
     if (rk.frame() % 5 == 0) {

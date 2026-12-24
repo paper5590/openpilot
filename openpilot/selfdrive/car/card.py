@@ -66,7 +66,7 @@ class Car:
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
     self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents'])
-    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks'])
+    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'flexrayRecording'])
 
     self.can_rcv_cum_timeout_counter = 0
 
@@ -223,6 +223,17 @@ class Car:
     cs_send.carState.canErrorCounter = self.can_rcv_cum_timeout_counter
     cs_send.carState.cumLagMs = -self.rk.remaining * 1000.
     self.pm.send('carState', cs_send)
+
+    # Volvo with the FlexRay box
+    recording = getattr(self.CI.CS, 'flexray_recording', None)
+    if recording is not None and recording.state != 'off' and self.sm.frame % int(0.5 / DT_CTRL) == 0:
+      rec_send = messaging.new_message('flexrayRecording', valid=True)
+      rec_send.flexrayRecording.state = recording.state
+      rec_send.flexrayRecording.framesFound = recording.frames_found
+      rec_send.flexrayRecording.framesRecorded = recording.frames_recorded
+      rec_send.flexrayRecording.rate = recording.rate
+      rec_send.flexrayRecording.lost = recording.lost
+      self.pm.send('flexrayRecording', rec_send)
 
     if RD is not None:
       tracks_msg = messaging.new_message('radarTracks')

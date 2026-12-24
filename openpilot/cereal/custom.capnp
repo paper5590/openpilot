@@ -10,7 +10,21 @@ $Cxx.namespace("cereal");
 # DO rename the structs
 # DON'T change the identifier (e.g. @0x81c2f05a394cf4af)
 
-struct CustomReserved0 @0x81c2f05a394cf4af {
+# Volvo with the FlexRay box
+struct FlexrayRecording @0x81c2f05a394cf4af {
+  state @0 :State;
+  framesFound @1 :UInt16;     # FlexRay messages with data on the car
+  framesRecorded @2 :UInt16;  # of those, received in the last seconds
+  rate @3 :Float32;           # Hz, the median of the recorded messages
+  lost @4 :Float32;           # share of what the box should have sent that didn't arrive, 0-1
+
+  enum State {
+    off @0;
+    starting @1;
+    ok @2;
+    degraded @3;  # some are lost
+    failed @4;    # nothing is recorded
+  }
 }
 
 struct CustomReserved1 @0xaedffd8f31e7b55d {
