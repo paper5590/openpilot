@@ -38,6 +38,7 @@ class DrivingLayoutMici(NavScroller):
     # Volvo-specific toggles
     volvo_double_tap = BigParamControl("double-tap cruise engage", "VolvoDoubleTapCruise", toggle_callback=restart_needed_callback)
     volvo_spoof_pa = BigParamControl("PA: spoof hands on wheel", "VolvoSpoofPAHandsOnWheel", toggle_callback=restart_needed_callback)
+    volvo_flexray_blinkers = BigParamControl("FlexRay blinkers and lane changes", "VolvoFlexrayBlinkers", toggle_callback=restart_needed_callback)
 
     # Screen settings
     current_timeout = ui_state.params.get("OnroadScreenSleepTimeout", return_default=True) or 0
@@ -63,6 +64,7 @@ class DrivingLayoutMici(NavScroller):
       ldw_toggle,
       volvo_double_tap,
       volvo_spoof_pa,
+      volvo_flexray_blinkers,
       self._screen_sleep_toggle,
       self._brightness_toggle,
       enable_openpilot,
@@ -75,12 +77,14 @@ class DrivingLayoutMici(NavScroller):
       ("OpenpilotEnabledToggle", enable_openpilot),
       ("VolvoDoubleTapCruise", volvo_double_tap),
       ("VolvoSpoofPAHandsOnWheel", volvo_spoof_pa),
+      ("VolvoFlexrayBlinkers", volvo_flexray_blinkers),
     )
 
     enable_openpilot.set_enabled(lambda: not ui_state.engaged)
     always_on_dm_toggle.set_enabled(not ui_state.params.get_bool("AlwaysOnDMLock"))
     volvo_double_tap.set_enabled(lambda: not ui_state.engaged)
     volvo_spoof_pa.set_enabled(lambda: not ui_state.engaged)
+    volvo_flexray_blinkers.set_enabled(lambda: not ui_state.engaged)
 
     if ui_state.params.get_bool("ShowDebugInfo"):
       gui_app.set_show_touches(True)
