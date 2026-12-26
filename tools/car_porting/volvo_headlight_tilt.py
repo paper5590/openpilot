@@ -30,7 +30,7 @@ DIRECTION_TO_FR2 = 1  # replace what goes to the vehicle side
 PHASES = 4           # one channel per cycle % 4: each payload has 20 ms to arrive
 PAYLOAD_ID_BASE = 0x700
 COUNTER_STEP = 2     # the counter goes up once in about 2 cycles, so in 4 cycles by about 2
-MAX_OFFSET = 100     # tilt counts; one person in the back seat is about +9
+MAX_OFFSET = 800     # tilt counts; one person in the back seat is about +9, +-100 moves the low beam about 0.15 deg
 
 # (what to watch for, tilt offset, seconds)
 STEPS = [
@@ -44,6 +44,16 @@ STEPS = [
   ("nose DOWN more: the lights should go UP", -100, 20),
   ("no change", 0, 20),
 ]
+
+
+def make_steps(offsets: list[int], seconds: float) -> list[tuple[str, int, float]]:
+  """each offset for `seconds`, with no change before, between and after"""
+  if any(abs(o) > MAX_OFFSET for o in offsets):
+    raise ValueError(f"offsets are limited to +-{MAX_OFFSET}")
+  steps = [("no change", 0, seconds)]
+  for o in offsets:
+    steps += [(f"tilt {o:+d}", o, seconds), ("no change", 0, seconds)]
+  return steps
 
 # Frame 59 checksum, byte 3: CRC-8 with polynomial 0x1D over bytes 5 and 4, XOR a value for each counter (byte 4 bits
 # 4-7, counts 0 to 14). Found from 36049 frames of a drive, all of which match.
@@ -231,7 +241,10 @@ class ParkedCheck:
 def main() -> int:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("--check-only", action="store_true", help="do all the checks, replace nothing")
+  parser.add_argument("--offsets", help="comma-separated tilt offsets instead of the default steps, e.g. 200,400,800")
+  parser.add_argument("--seconds", type=float, default=20., help="seconds per step with --offsets")
   args = parser.parse_args()
+  steps = make_steps([int(o) for o in args.offsets.split(",")], args.seconds) if args.offsets else STEPS
 
   if subprocess.run(["pgrep", "-f", "pandad"], capture_output=True).returncode == 0:
     print("openpilot is running. Stop it first (it owns the panda), then run this again.")
@@ -303,7 +316,7 @@ def main() -> int:
     configured = True
     link.command(CMD_INJECTOR_ENABLE, b"\x01")
 
-    for label, offset, seconds in STEPS:
+    for label, offset, seconds in steps:
       print(f"\n>>> {label}  (tilt {offset:+d}, {seconds} s)")
       end = time.monotonic() + seconds
       next_report = time.monotonic() + 1.

@@ -100,6 +100,14 @@ class TestVolvoHeadlightTilt(unittest.TestCase):
       vht.check_schedule(inventory, target=59)
 
 
+  def test_custom_steps_alternate_with_no_change(self):
+    self.assertEqual(vht.make_steps([200, 400], 20), [("no change", 0, 20), ("tilt +200", 200, 20), ("no change", 0, 20),
+                                                      ("tilt +400", 400, 20), ("no change", 0, 20)])
+
+  def test_custom_steps_refuse_too_big(self):
+    with self.assertRaises(ValueError):
+      vht.make_steps([vht.MAX_OFFSET + 1], 20)
+
   def test_steps_stay_small_and_end_on_no_change(self):
     assert all(abs(offset) <= vht.MAX_OFFSET for _, offset, _ in vht.STEPS)
     assert vht.STEPS[0][1] == 0 and vht.STEPS[-1][1] == 0
