@@ -18,6 +18,7 @@
 #include "common/util.h"
 #include "common/hardware/hw.h"
 #include "selfdrive/pandad/flexray_box_link.h"
+#include "selfdrive/pandad/flexray_box_rate.h"
 
 // -- Multi-panda conventions --
 // Ordering:
@@ -42,6 +43,15 @@
 #define SATURATE_IL 1000
 
 ExitHandler do_exit;
+
+// The FlexRay box's link rate: card asks the box for 5 Mbit/s, the panda follows here (flexray_box_rate.h)
+flexray_box::RateFollower flexray_box_rate;
+
+void apply_flexray_box_rate(Panda *panda, uint16_t kbps) {
+  flexray_box_rate.applied(kbps);
+  panda->set_can_data_speed(flexray_box::kBus, kbps);
+  LOGW("FlexRay box: bus %ld data rate -> %u kbps", flexray_box::kBus, kbps);
+}
 
 bool check_all_connected(const std::vector<Panda *> &pandas) {
   for (const auto &panda : pandas) {
@@ -98,6 +108,10 @@ void can_send_thread(std::vector<Panda *> pandas, bool fake_send) {
 
     // Don't send if older than 1 second
     if ((nanos_since_boot() - event.getLogMonoTime() < 1e9) && !fake_send) {
+      for (const auto &frame : event.getSendcan()) {
+        const auto dat = frame.getDat();
+        flexray_box_rate.on_send(frame.getAddress(), dat.begin(), dat.size(), frame.getSrc());
+      }
       // each panda only sends the messages on its own buses
       for (const auto &panda : pandas) {
         panda->can_send(event.getSendcan());
@@ -115,6 +129,15 @@ void can_recv(const std::vector<Panda *> &pandas, PubMaster *pm, FlexrayBoxCopy 
     bool valid = true;
     for (const auto &panda : pandas) {
       valid &= panda->can_receive(raw_can_data);
+    }
+    if (!pandas.empty()) {
+      // before the copy below: only the box's own frames on bus 1 count
+      const uint64_t now = nanos_since_boot();
+      for (const auto &f : raw_can_data) {
+        const uint16_t kbps = flexray_box_rate.on_recv(f.address, reinterpret_cast<const uint8_t *>(f.dat.data()), f.dat.size(), f.src, now);
+        if (kbps != 0U) apply_flexray_box_rate(pandas[0], kbps);
+      }
+      if (const uint16_t kbps = flexray_box_rate.poll(now); kbps != 0U) apply_flexray_box_rate(pandas[0], kbps);
     }
     if (flexray_copy != nullptr) {
       flexray_copy->update(raw_can_data);

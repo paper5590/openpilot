@@ -2,6 +2,9 @@
 #include "openpilot/cereal/messaging/messaging.h"
 #include "common/swaglog.h"
 #include "selfdrive/pandad/flexray_box_link.h"
+#include "selfdrive/pandad/flexray_box_rate.h"
+
+extern flexray_box::RateFollower flexray_box_rate;  // pandad.cc
 
 void PandaSafety::configureSafetyMode(bool is_onroad) {
   if (is_onroad && !safety_configured_) {
@@ -21,7 +24,9 @@ void PandaSafety::configureSafetyMode(bool is_onroad) {
   }
 
   if (flexray_box_) {
-    update_flexray_box_link(pandas_[0]);
+    // the rate the box's link is at: the panda resets it with CAN-FD, e.g. on a harness orientation change
+    const uint16_t kbps = flexray_box_rate.panda_kbps();
+    update_flexray_box_link(pandas_[0], kbps != 0U ? kbps : FLEXRAY_BOX_DATA_SPEED_KBPS);
   }
 }
 

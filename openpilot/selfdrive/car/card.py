@@ -17,6 +17,7 @@ from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallabl
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
+from opendbc.car.volvo import headlight_lowering
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
@@ -119,8 +120,8 @@ class Car:
         self.CP.alternativeExperience |= 128  # Bit 7: spoof PA hands on wheel
       if self.params.get_bool("VolvoFlexrayBlinkers"):
         self.CP.alternativeExperience |= 256  # Bit 8: read the blinkers from the FlexRay box
-      if self.params.get_bool("VolvoHeadlightLowering"):
-        self.CP.alternativeExperience |= 512  # Bit 9: lower the headlights through the FlexRay box
+      # Bit 9: lower the headlights through the FlexRay box, bits 10-11: how much
+      self.CP.alternativeExperience |= headlight_lowering.alt_exp(self.params.get("VolvoHeadlightLowering", return_default=True) or 0)
 
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
     controller_available = self.CI.CC is not None and openpilot_enabled_toggle and not self.CP.dashcamOnly
