@@ -30,19 +30,19 @@ DIRECTION_TO_FR2 = 1  # replace what goes to the vehicle side
 PHASES = 4           # one channel per cycle % 4: each payload has 20 ms to arrive
 PAYLOAD_ID_BASE = 0x700
 COUNTER_STEP = 2     # the counter goes up once in about 2 cycles, so in 4 cycles by about 2
-MAX_OFFSET = 300     # tilt counts, about 7 degrees at a rough 45 per degree
+MAX_OFFSET = 100     # tilt counts; one person in the back seat is about +9
 
 # (what to watch for, tilt offset, seconds)
 STEPS = [
-  ("no change (box replacing frames, same tilt)", 0, 15),
-  ("nose UP a little: the lights should go DOWN", +150, 15),
-  ("no change", 0, 15),
-  ("nose DOWN a little: the lights should go UP", -150, 15),
-  ("no change", 0, 15),
-  ("nose UP more: the lights should go DOWN", +300, 15),
-  ("no change", 0, 15),
-  ("nose DOWN more: the lights should go UP", -300, 15),
-  ("no change", 0, 15),
+  ("no change (box replacing frames, same tilt)", 0, 20),
+  ("nose UP (like 5 people in the back): the lights should go DOWN", +50, 20),
+  ("no change", 0, 20),
+  ("nose DOWN: the lights should go UP", -50, 20),
+  ("no change", 0, 20),
+  ("nose UP more (like 10 people in the back): the lights should go DOWN", +100, 20),
+  ("no change", 0, 20),
+  ("nose DOWN more: the lights should go UP", -100, 20),
+  ("no change", 0, 20),
 ]
 
 # Frame 59 checksum, byte 3: CRC-8 with polynomial 0x1D over bytes 5 and 4, XOR a value for each counter (byte 4 bits
