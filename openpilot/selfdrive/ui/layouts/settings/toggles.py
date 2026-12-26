@@ -44,8 +44,8 @@ DESCRIPTIONS = {
     "to that side. It can't see cars in your blind spot: always check yourself first."
   ),
   "VolvoHeadlightLowering": tr_noop(
-    "Only with the FlexRay harness. Aims the low beam about half a degree lower while openpilot runs, so it dazzles " +
-    "others less. Back to normal when openpilot stops."
+    "Only with the FlexRay harness. Aims the low beam lower while openpilot runs, so it dazzles others less: Low is about " +
+    "half a degree, Medium and High a bit more. Back to normal when openpilot stops."
   ),
 }
 
@@ -117,12 +117,6 @@ class TogglesLayout(Widget):
         "chffr_wheel.png",
         True,
       ),
-      "VolvoHeadlightLowering": (
-        lambda: tr("Lower headlights"),
-        DESCRIPTIONS["VolvoHeadlightLowering"],
-        "chffr_wheel.png",
-        True,
-      ),
     }
 
     self._long_personality_setting = multiple_button_item(
@@ -180,6 +174,16 @@ class TogglesLayout(Widget):
       icon="monitoring.png"
     )
 
+    self._headlight_lowering_setting = multiple_button_item(
+      lambda: tr("Lower headlights"),
+      lambda: tr(DESCRIPTIONS["VolvoHeadlightLowering"]) + " " + tr("Changing this setting will restart openpilot if the car is powered on."),
+      buttons=[lambda: tr("Off"), lambda: tr("Low"), lambda: tr("Medium"), lambda: tr("High")],
+      button_width=190,
+      callback=self._set_headlight_lowering,
+      selected_index=self._headlight_lowering_level(),
+      icon="chffr_wheel.png"
+    )
+
     self._toggles: dict[str, ListItem] = {}
     self._locked_toggles = set()
     for param, (title, desc, icon, needs_restart) in self._toggle_defs.items():
@@ -214,6 +218,9 @@ class TogglesLayout(Widget):
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
 
+      if param == "VolvoFlexrayBlinkers":
+        self._toggles["VolvoHeadlightLowering"] = self._headlight_lowering_setting
+
       # insert onroad screen sleep setting after IsMetric toggle
       if param == "IsMetric":
         self._toggles["OnroadScreenSleepTimeout"] = self._onroad_screen_sleep_setting
@@ -247,6 +254,9 @@ class TogglesLayout(Widget):
     for param in self._toggle_defs:
       self._toggles[param].action_item.set_state(self._params.get_bool(param))
 
+    self._headlight_lowering_setting.action_item.set_selected_button(self._headlight_lowering_level())
+    self._headlight_lowering_setting.action_item.set_enabled(not ui_state.engaged)
+
     # these toggles need restart, block while engaged
     for toggle_def in self._toggle_defs:
       if self._toggle_defs[toggle_def][3] and toggle_def not in self._locked_toggles:
@@ -262,6 +272,14 @@ class TogglesLayout(Widget):
 
     if self._toggle_defs[param][3]:
       self._params.put_bool("OnroadCycleRequested", True, block=True)
+
+  def _headlight_lowering_level(self) -> int:
+    level = self._params.get("VolvoHeadlightLowering", return_default=True) or 0
+    return level if 0 <= level <= 3 else 0
+
+  def _set_headlight_lowering(self, button_index: int):
+    self._params.put("VolvoHeadlightLowering", button_index, block=True)
+    self._params.put_bool("OnroadCycleRequested", True, block=True)
 
   def _set_longitudinal_personality(self, button_index: int):
     self._params.put("LongitudinalPersonality", button_index, block=True)

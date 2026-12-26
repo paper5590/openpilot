@@ -15,6 +15,8 @@ TIMEOUT_VALUES = [0, 2, 3, 5, 10]
 BRIGHTNESS_OPTIONS = ["auto", "0.1%", "0.5%", "1%"]
 BRIGHTNESS_VALUES = [0, 1, 5, 10]
 
+HEADLIGHT_LOWERING_OPTIONS = ["off", "low", "medium", "high"]
+
 
 class DrivingLayoutMici(NavScroller):
   def __init__(self):
@@ -39,7 +41,9 @@ class DrivingLayoutMici(NavScroller):
     volvo_double_tap = BigParamControl("double-tap cruise engage", "VolvoDoubleTapCruise", toggle_callback=restart_needed_callback)
     volvo_spoof_pa = BigParamControl("PA: spoof hands on wheel", "VolvoSpoofPAHandsOnWheel", toggle_callback=restart_needed_callback)
     volvo_flexray_blinkers = BigParamControl("FlexRay blinkers and lane changes", "VolvoFlexrayBlinkers", toggle_callback=restart_needed_callback)
-    volvo_headlight_lowering = BigParamControl("lower headlights", "VolvoHeadlightLowering", toggle_callback=restart_needed_callback)
+    self._headlight_lowering = BigMultiToggle("lower headlights", HEADLIGHT_LOWERING_OPTIONS, select_callback=self._set_headlight_lowering)
+    self._load_headlight_lowering()
+    volvo_headlight_lowering = self._headlight_lowering
 
     # Screen settings
     current_timeout = ui_state.params.get("OnroadScreenSleepTimeout", return_default=True) or 0
@@ -80,7 +84,6 @@ class DrivingLayoutMici(NavScroller):
       ("VolvoDoubleTapCruise", volvo_double_tap),
       ("VolvoSpoofPAHandsOnWheel", volvo_spoof_pa),
       ("VolvoFlexrayBlinkers", volvo_flexray_blinkers),
-      ("VolvoHeadlightLowering", volvo_headlight_lowering),
     )
 
     enable_openpilot.set_enabled(lambda: not ui_state.engaged)
@@ -99,6 +102,14 @@ class DrivingLayoutMici(NavScroller):
   def _set_screen_sleep(self, value: str):
     idx = TIMEOUT_OPTIONS.index(value)
     ui_state.params.put("OnroadScreenSleepTimeout", TIMEOUT_VALUES[idx])
+
+  def _load_headlight_lowering(self):
+    level = ui_state.params.get("VolvoHeadlightLowering", return_default=True) or 0
+    self._headlight_lowering.set_value(HEADLIGHT_LOWERING_OPTIONS[level if 0 <= level <= 3 else 0])
+
+  def _set_headlight_lowering(self, value: str):
+    ui_state.params.put("VolvoHeadlightLowering", HEADLIGHT_LOWERING_OPTIONS.index(value), block=True)
+    restart_needed_callback()
 
   def _set_brightness(self, value: str):
     idx = BRIGHTNESS_OPTIONS.index(value)
@@ -127,3 +138,4 @@ class DrivingLayoutMici(NavScroller):
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+    self._load_headlight_lowering()

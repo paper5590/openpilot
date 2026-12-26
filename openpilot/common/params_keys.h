@@ -147,6 +147,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Version", {PERSISTENT, STRING}},
     {"VolvoDoubleTapCruise", {PERSISTENT, BOOL, "0"}},
     {"VolvoFlexrayBlinkers", {PERSISTENT, BOOL, "0"}},
-    {"VolvoHeadlightLowering", {PERSISTENT, BOOL, "0"}},
+    {"VolvoHeadlightLowering", {PERSISTENT, INT, "0"}},  // 0 off, 1-3 low, medium, high
     {"VolvoSpoofPAHandsOnWheel", {PERSISTENT, BOOL, "0"}},
 };
