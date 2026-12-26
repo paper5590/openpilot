@@ -44,7 +44,7 @@ DESCRIPTIONS = {
     "to that side. It can't see cars in your blind spot: always check yourself first."
   ),
   "VolvoHeadlightLowering": tr_noop(
-    "Only with the FlexRay harness. Aims the low beam about 0.6 degrees lower while openpilot runs, so it dazzles " +
+    "Only with the FlexRay harness. Aims the low beam about half a degree lower while openpilot runs, so it dazzles " +
     "others less. Back to normal when openpilot stops."
   ),
 }
