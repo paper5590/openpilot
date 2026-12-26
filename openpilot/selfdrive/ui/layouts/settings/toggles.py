@@ -45,8 +45,8 @@ DESCRIPTIONS = {
     "to that side. It can't see cars in your blind spot: always check yourself first."
   ),
   "VolvoHeadlightLowering": tr_noop(
-    "Only with the FlexRay harness. Aims the low beam lower while openpilot runs, so it dazzles others less: +100 is about " +
-    "half a degree lower, +150 and +200 a bit more. Back to normal when openpilot stops."
+    "Only with the FlexRay harness. Aims the low beam lower while openpilot runs, so it dazzles others less. Each +50 is " +
+    "about 0.3 degrees lower; +125 is about as low as the rules allow. Back to normal when openpilot stops."
   ),
 }
 
@@ -179,7 +179,7 @@ class TogglesLayout(Widget):
       lambda: tr("Lower headlights"),
       lambda: tr(DESCRIPTIONS["VolvoHeadlightLowering"]) + " " + tr("Changing this setting will restart openpilot if the car is powered on."),
       buttons=[lambda: tr("Off")] + [f"+{offset}" for offset in headlight_lowering.LEVELS],
-      button_width=190,
+      button_width=150,
       callback=self._set_headlight_lowering,
       selected_index=self._headlight_lowering_level(),
       icon="chffr_wheel.png"

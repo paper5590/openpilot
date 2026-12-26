@@ -23,8 +23,8 @@ class TestVolvoSettings(OpenpilotTestCase):
 
 
   def test_headlight_lowering_levels(self):
-    # off, low, medium, high; 1 is what "on" was when it was a toggle
-    for level, flags in ((0, 0), (1, 512), (2, 512 | 1024), (3, 512 | 2048), (7, 0)):
+    # off, +50, +75, +100, +125
+    for level, flags in ((0, 0), (1, 512), (2, 512 | 1024), (3, 512 | 2048), (4, 512 | 3072), (7, 0)):
       Params().put("VolvoHeadlightLowering", level, block=True)
       self.assertEqual(self._alternative_experience('POLESTAR_2'), flags)
       self.assertEqual(self._alternative_experience('TOYOTA_COROLLA_TSS2'), 0)
