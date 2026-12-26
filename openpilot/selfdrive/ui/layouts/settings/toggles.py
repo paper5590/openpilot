@@ -39,6 +39,14 @@ DESCRIPTIONS = {
   ),
   "VolvoDoubleTapCruise": tr_noop("Engage openpilot when cruise control is double-tapped on Volvo cars."),
   "VolvoSpoofPAHandsOnWheel": tr_noop("Spoof hands-on-wheel signals in PSCM message from party bus to main bus when stock Pilot Assist is engaged."),
+  "VolvoFlexrayBlinkers": tr_noop(
+    "Only with the FlexRay harness. With the blinker on above 20 mph (32 km/h), openpilot changes lane when you nudge the wheel " +
+    "to that side. It can't see cars in your blind spot: always check yourself first."
+  ),
+  "VolvoHeadlightLowering": tr_noop(
+    "Only with the FlexRay harness. Aims the low beam about half a degree lower while openpilot runs, so it dazzles " +
+    "others less. Back to normal when openpilot stops."
+  ),
 }
 
 
@@ -100,6 +108,18 @@ class TogglesLayout(Widget):
       "VolvoSpoofPAHandsOnWheel": (
         lambda: tr("Pilot Assist engaged: Spoof hands on steering wheel"),
         DESCRIPTIONS["VolvoSpoofPAHandsOnWheel"],
+        "chffr_wheel.png",
+        True,
+      ),
+      "VolvoFlexrayBlinkers": (
+        lambda: tr("FlexRay blinkers and lane changes"),
+        DESCRIPTIONS["VolvoFlexrayBlinkers"],
+        "chffr_wheel.png",
+        True,
+      ),
+      "VolvoHeadlightLowering": (
+        lambda: tr("Lower headlights"),
+        DESCRIPTIONS["VolvoHeadlightLowering"],
         "chffr_wheel.png",
         True,
       ),

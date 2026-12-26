@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <iterator>
 #include <stdexcept>
 #include <vector>
 
@@ -43,6 +44,17 @@ Panda::Panda(std::string serial, uint32_t bus_offset) : bus_offset(bus_offset) {
   }
 
   can_reset_communications();
+
+  if (emulated) {
+    start_flexray_recorder();
+  }
+}
+
+Panda::~Panda() {
+  flexray_exit = true;
+  if (flexray_thread.joinable()) {
+    flexray_thread.join();
+  }
 }
 
 bool Panda::connected() {
@@ -73,15 +85,18 @@ std::vector<std::string> Panda::list(bool usb_only) {
 }
 
 void Panda::set_safety_model(cereal::CarParams::SafetyModel safety_model, uint16_t safety_param) {
+  if (emulated) return;
   handle->control_write(0xdc, (uint16_t)safety_model, safety_param);
 }
 
 void Panda::set_alternative_experience(uint16_t alternative_experience) {
+  if (emulated) return;
   handle->control_write(0xdf, alternative_experience, 0);
 }
 
 std::string Panda::serial_read(int port_number) {
   std::string ret;
+  if (emulated) return ret;
   char buffer[USBPACKET_MAX_SIZE] = {};
 
   while (true) {
@@ -120,6 +135,11 @@ void Panda::set_ir_pwr(uint16_t ir_pwr) {
 
 std::optional<health_t> Panda::get_state() {
   health_t health {0};
+  if (emulated) {
+    // not its own: a pico-flexray always reports the ignition on, which would keep the device onroad, and ALL_OUTPUT
+    health.safety_mode_pkt = (uint8_t)cereal::CarParams::SafetyModel::NO_OUTPUT;
+    return health;
+  }
   if (legacy_abi) {
     health_legacy_t legacy {0};
     int err = handle->control_read(0xd2, 0, 0, (unsigned char*)&legacy, sizeof(legacy));
@@ -161,6 +181,7 @@ std::optional<health_t> Panda::get_state() {
 
 std::optional<can_health_t> Panda::get_can_state(uint16_t can_number) {
   can_health_t can_health {0};
+  if (emulated) return can_health;
   int err = handle->control_read(0xc2, can_number, 0, (unsigned char*)&can_health, sizeof(can_health));
   return err >= 0 ? std::make_optional(can_health) : std::nullopt;
 }
@@ -195,17 +216,28 @@ bool Panda::up_to_date() {
 }
 
 void Panda::set_power_saving(bool power_saving) {
+  if (emulated) return;
   handle->control_write(0xe7, power_saving, 0);
 }
 
 
 void Panda::send_heartbeat(bool engaged) {
+  if (emulated) return;
   handle->control_write(0xf3, engaged, 0);
 }
 
 
 void Panda::set_can_fd_auto(uint16_t bus, bool enabled) {
+  if (emulated) return;
   handle->control_write(0xe8, bus, enabled);
+}
+
+void Panda::set_can_data_speed(uint16_t bus, uint16_t speed_kbps) {
+  handle->control_write(0xf9, bus, speed_kbps * 10);
+}
+
+void Panda::set_obd_can_mode(bool enabled) {
+  handle->control_write(0xdb, enabled, 0);
 }
 
 
@@ -263,12 +295,100 @@ void Panda::pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data
 }
 
 void Panda::can_send(const capnp::List<cereal::CanData>::Reader &can_data_list) {
+  if (emulated) return;
   pack_can_buffer(can_data_list, [=](uint8_t* data, size_t size) {
     handle->bulk_write(3, data, size);
   });
 }
 
+void Panda::start_flexray_recorder() {
+  emulated = true;
+  flexray_thread = std::thread(&Panda::flexray_recorder_thread, this);
+}
+
+void Panda::flexray_recorder_thread() {
+  util::set_thread_name("pandad_flexray");
+
+  constexpr unsigned int TIMEOUT_MS = 100;
+  constexpr size_t MAX_FRAMES = 20000;  // about 2 s, if nobody calls can_receive
+  std::vector<uint8_t> buffer(RECV_SIZE + 512);  // a read, and an incomplete record from the previous one
+  uint32_t size = 0;
+  std::vector<can_frame> frames;
+
+  while (!flexray_exit && handle->connected) {
+    int recv = handle->bulk_read(0x81, &buffer[size], RECV_SIZE, TIMEOUT_MS);
+    if (recv <= 0) {
+      util::sleep_for(1);  // don't spin on errors
+      continue;
+    }
+
+    size += recv;
+    frames.clear();
+    const uint32_t skipped = unpack_flexray_buffer(buffer.data(), size, bus_offset, frames);
+    if (skipped > 0) {
+      LOGW("FlexRay recorder: skipped %u bytes", skipped);
+    }
+
+    std::lock_guard lk(flexray_lock);
+    if (flexray_frames.size() + frames.size() > MAX_FRAMES) {
+      LOGE("FlexRay recorder: dropped %zu frames", flexray_frames.size());
+      flexray_frames.clear();
+    }
+    std::move(frames.begin(), frames.end(), std::back_inserter(flexray_frames));
+  }
+
+  if (!flexray_exit) {
+    LOGE("FlexRay recorder: lost connection");
+  }
+}
+
+uint32_t unpack_flexray_buffer(uint8_t *data, uint32_t &size, uint32_t bus_offset, std::vector<can_frame> &out_vec) {
+  // record: [u16 length of the rest][source][5 byte frame header][payload][3 byte frame CRC]
+  constexpr uint32_t HEAD_SIZE = 2 + 1 + 5;
+  constexpr uint32_t CRC_SIZE = 3;
+  uint32_t pos = 0, skipped = 0;
+
+  while (size - pos >= HEAD_SIZE) {
+    const uint8_t *r = &data[pos];
+    const uint8_t source = r[2];
+    const uint8_t *header = &r[3];
+    const uint32_t payload_len = header[2] & 0xFEU;  // in 16-bit words, from bit 1
+    const uint32_t record_size = HEAD_SIZE + payload_len + CRC_SIZE;
+    if (source == 0 || (uint32_t)(r[0] | (r[1] << 8)) + 2 != record_size) {
+      // not the start of a record
+      pos++;
+      skipped++;
+      continue;
+    }
+    if (size - pos < record_size) {
+      break;
+    }
+
+    const bool null_frame = (header[0] & 0x20U) == 0;
+    if (!null_frame) {
+      can_frame &frame = out_vec.emplace_back();
+      frame.address = ((header[0] & 0x07) << 8) | header[1];
+      frame.src = bus_offset + (source < PANDA_BUS_OFFSET ? source : 0);
+      frame.dat.reserve(1 + payload_len);
+      frame.dat.push_back((char)(header[4] & 0x3FU));
+      frame.dat.append((const char *)&r[HEAD_SIZE], payload_len);
+    }
+    pos += record_size;
+  }
+
+  memmove(data, &data[pos], size - pos);
+  size -= pos;
+  return skipped;
+}
+
 bool Panda::can_receive(std::vector<can_frame>& out_vec) {
+  if (emulated) {
+    std::lock_guard lk(flexray_lock);
+    std::move(flexray_frames.begin(), flexray_frames.end(), std::back_inserter(out_vec));
+    flexray_frames.clear();
+    return true;
+  }
+
   // Check if enough space left in buffer to store RECV_SIZE data
   assert(receive_buffer_size + RECV_SIZE <= sizeof(receive_buffer));
 

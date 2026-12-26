@@ -1,12 +1,15 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <ctime>
 #include <functional>
 #include <list>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "openpilot/cereal/gen/cpp/car.capnp.h"
@@ -73,19 +76,34 @@ struct can_frame {
 };
 
 
+// Unpacks the raw FlexRay stream of a pico-flexray, keeping an incomplete record at the start of data for the next call.
+// A FlexRay frame becomes a can_frame with address = frame ID, src = bus_offset + side of the box (1 = ECU, 2 = vehicle)
+// and dat = cycle count + payload, so up to 255 bytes. Null frames carry no data and are left out.
+// Returns how many bytes it had to skip to find the next record.
+uint32_t unpack_flexray_buffer(uint8_t *data, uint32_t &size, uint32_t bus_offset, std::vector<can_frame> &out_vec);
+
 class Panda {
 private:
   std::unique_ptr<PandaCommsHandle> handle;
 
+  // see start_flexray_recorder
+  std::thread flexray_thread;
+  std::atomic<bool> flexray_exit = false;
+  std::mutex flexray_lock;
+  std::vector<can_frame> flexray_frames;
+  void flexray_recorder_thread();
+
 public:
   Panda(std::string serial="", uint32_t bus_offset=0);
+  ~Panda();
 
   cereal::PandaState::PandaType hw_type = cereal::PandaState::PandaType::UNKNOWN;
   // CAN buses of this panda are bus_offset + 0..PANDA_BUS_OFFSET-1
   const uint32_t bus_offset;
   // firmware with the pre-v1.0 health packet: 0xdd answers 3 version bytes, not 8
   bool legacy_abi = false;
-  // a panda-compatible device that isn't a panda (e.g. pico-flexray): no firmware signature, never flashed
+  // a panda-compatible device that isn't a panda (e.g. pico-flexray): no firmware signature, never flashed.
+  // It is only listened to: its FlexRay frames are received, and nothing is sent to it
   bool emulated = false;
 
   bool connected();
@@ -110,6 +128,8 @@ public:
   void set_power_saving(bool power_saving);
   void send_heartbeat(bool engaged);
   void set_can_fd_auto(uint16_t bus, bool enabled);
+  void set_can_data_speed(uint16_t bus, uint16_t speed_kbps);  // also enables CAN-FD
+  void set_obd_can_mode(bool enabled);  // bus 1 on the OBD pins
   void can_send(const capnp::List<cereal::CanData>::Reader &can_data_list);
   bool can_receive(std::vector<can_frame>& out_vec);
   void can_reset_communications();
@@ -119,7 +139,10 @@ protected:
   uint8_t receive_buffer[RECV_SIZE + sizeof(can_header) + 64];
   uint32_t receive_buffer_size = 0;
 
-  Panda(uint32_t bus_offset) : bus_offset(bus_offset) {}
+  Panda(uint32_t bus_offset, std::unique_ptr<PandaCommsHandle> handle = nullptr) : handle(std::move(handle)), bus_offset(bus_offset) {}
+  // The box only buffers about 45 ms, and sends nothing while FlexRay is quiet. So it has its own thread that always
+  // has a read pending, instead of being read from the 100 Hz loop that also runs the internal panda.
+  void start_flexray_recorder();
   void pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data_list,
                          std::function<void(uint8_t *, size_t)> write_func);
   bool unpack_can_buffer(uint8_t *data, uint32_t &size, std::vector<can_frame> &out_vec);

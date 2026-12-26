@@ -66,7 +66,7 @@ class Car:
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
     self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents'])
-    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks'])
+    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'flexrayRecording'])
 
     self.can_rcv_cum_timeout_counter = 0
 
@@ -117,6 +117,10 @@ class Car:
         self.CP.alternativeExperience |= 64   # Bit 6: double-tap cruise
       if self.params.get_bool("VolvoSpoofPAHandsOnWheel"):
         self.CP.alternativeExperience |= 128  # Bit 7: spoof PA hands on wheel
+      if self.params.get_bool("VolvoFlexrayBlinkers"):
+        self.CP.alternativeExperience |= 256  # Bit 8: read the blinkers from the FlexRay box
+      if self.params.get_bool("VolvoHeadlightLowering"):
+        self.CP.alternativeExperience |= 512  # Bit 9: lower the headlights through the FlexRay box
 
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
     controller_available = self.CI.CC is not None and openpilot_enabled_toggle and not self.CP.dashcamOnly
@@ -223,6 +227,17 @@ class Car:
     cs_send.carState.canErrorCounter = self.can_rcv_cum_timeout_counter
     cs_send.carState.cumLagMs = -self.rk.remaining * 1000.
     self.pm.send('carState', cs_send)
+
+    # Volvo with the FlexRay box
+    recording = getattr(self.CI.CS, 'flexray_recording', None)
+    if recording is not None and recording.state != 'off' and self.sm.frame % int(0.5 / DT_CTRL) == 0:
+      rec_send = messaging.new_message('flexrayRecording', valid=True)
+      rec_send.flexrayRecording.state = recording.state
+      rec_send.flexrayRecording.framesFound = recording.frames_found
+      rec_send.flexrayRecording.framesRecorded = recording.frames_recorded
+      rec_send.flexrayRecording.rate = recording.rate
+      rec_send.flexrayRecording.lost = recording.lost
+      self.pm.send('flexrayRecording', rec_send)
 
     if RD is not None:
       tracks_msg = messaging.new_message('radarTracks')

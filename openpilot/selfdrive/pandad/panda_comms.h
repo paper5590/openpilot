@@ -46,6 +46,7 @@ private:
   libusb_context *ctx = NULL;
   libusb_device_handle *dev_handle = NULL;
   std::recursive_mutex hw_lock;
+  std::mutex recv_lock;  // bulk_read can wait for data, control transfers go on meanwhile
   void handle_usb_issue(int err, const char func[]);
 };
 

@@ -12,6 +12,7 @@ class PandaSafety {
 public:
   PandaSafety(const std::vector<Panda *> &pandas) : pandas_(pandas) {}
   void configureSafetyMode(bool is_onroad);
+  bool flexrayBox() const { return flexray_box_; }
 
 private:
   void updateMultiplexingMode();
@@ -22,6 +23,7 @@ private:
   bool log_once_ = false;
   bool safety_configured_ = false;
   bool prev_obd_multiplexing_ = false;
+  bool flexray_box_ = false;
   std::vector<Panda *> pandas_;
   Params params_;
 };
