@@ -21,11 +21,12 @@ inline bool uses_flexray_box(cereal::CarParams::SafetyModel safety_model, uint16
 }
 
 // Call regularly: the panda resets the pins and CAN-FD together, on a safety mode or harness orientation change
-inline void update_flexray_box_link(Panda *panda) {
+// data_speed_kbps: the rate the box's link is at, 2 Mbit/s until flexray_box_rate.h switched it
+inline void update_flexray_box_link(Panda *panda, uint16_t data_speed_kbps = FLEXRAY_BOX_DATA_SPEED_KBPS) {
   auto can_health = panda->get_can_state(FLEXRAY_BOX_BUS);
   if (can_health && !can_health->canfd_enabled) {
     panda->set_obd_can_mode(true);
-    panda->set_can_data_speed(FLEXRAY_BOX_BUS, FLEXRAY_BOX_DATA_SPEED_KBPS);
+    panda->set_can_data_speed(FLEXRAY_BOX_BUS, data_speed_kbps);
   }
 }
 

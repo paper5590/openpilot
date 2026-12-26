@@ -66,6 +66,12 @@ void test_flexray_box_link() {
   fail = true;
   update_flexray_box_link(&panda);
   CHECK(writes.empty());
+
+  // after the box switched to 5 Mbit/s, a panda reset gets 5 Mbit/s back, not the default
+  writes.clear();
+  fail = false;
+  update_flexray_box_link(&panda, 5000U);
+  CHECK((writes == std::vector<Write>{{0xdb, 1, 0}, {0xf9, 1, 50000}}));
 }
 
 void test_flexray_box_copy() {
