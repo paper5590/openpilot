@@ -1,4 +1,5 @@
 from openpilot.cereal import log
+from opendbc.car.volvo import headlight_lowering
 from openpilot.common.params import Params, UnknownKeyName
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item, toggle_item
@@ -44,8 +45,8 @@ DESCRIPTIONS = {
     "to that side. It can't see cars in your blind spot: always check yourself first."
   ),
   "VolvoHeadlightLowering": tr_noop(
-    "Only with the FlexRay harness. Aims the low beam lower while openpilot runs, so it dazzles others less: Low is about " +
-    "half a degree, Medium and High a bit more. Back to normal when openpilot stops."
+    "Only with the FlexRay harness. Aims the low beam lower while openpilot runs, so it dazzles others less: +100 is about " +
+    "half a degree lower, +150 and +200 a bit more. Back to normal when openpilot stops."
   ),
 }
 
@@ -177,7 +178,7 @@ class TogglesLayout(Widget):
     self._headlight_lowering_setting = multiple_button_item(
       lambda: tr("Lower headlights"),
       lambda: tr(DESCRIPTIONS["VolvoHeadlightLowering"]) + " " + tr("Changing this setting will restart openpilot if the car is powered on."),
-      buttons=[lambda: tr("Off"), lambda: tr("Low"), lambda: tr("Medium"), lambda: tr("High")],
+      buttons=[lambda: tr("Off")] + [f"+{offset}" for offset in headlight_lowering.LEVELS],
       button_width=190,
       callback=self._set_headlight_lowering,
       selected_index=self._headlight_lowering_level(),
@@ -275,7 +276,7 @@ class TogglesLayout(Widget):
 
   def _headlight_lowering_level(self) -> int:
     level = self._params.get("VolvoHeadlightLowering", return_default=True) or 0
-    return level if 0 <= level <= 3 else 0
+    return level if 0 <= level <= len(headlight_lowering.LEVELS) else 0
 
   def _set_headlight_lowering(self, button_index: int):
     self._params.put("VolvoHeadlightLowering", button_index, block=True)

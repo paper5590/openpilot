@@ -1,5 +1,6 @@
 from openpilot.cereal import log
 
+from opendbc.car.volvo import headlight_lowering
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigParamControl, BigMultiParamToggle, BigMultiToggle
 from openpilot.system.ui.lib.application import gui_app
@@ -15,7 +16,7 @@ TIMEOUT_VALUES = [0, 2, 3, 5, 10]
 BRIGHTNESS_OPTIONS = ["auto", "0.1%", "0.5%", "1%"]
 BRIGHTNESS_VALUES = [0, 1, 5, 10]
 
-HEADLIGHT_LOWERING_OPTIONS = ["off", "low", "medium", "high"]
+HEADLIGHT_LOWERING_OPTIONS = ["off"] + [f"+{offset}" for offset in headlight_lowering.LEVELS]
 
 
 class DrivingLayoutMici(NavScroller):
@@ -105,7 +106,7 @@ class DrivingLayoutMici(NavScroller):
 
   def _load_headlight_lowering(self):
     level = ui_state.params.get("VolvoHeadlightLowering", return_default=True) or 0
-    self._headlight_lowering.set_value(HEADLIGHT_LOWERING_OPTIONS[level if 0 <= level <= 3 else 0])
+    self._headlight_lowering.set_value(HEADLIGHT_LOWERING_OPTIONS[level if 0 <= level < len(HEADLIGHT_LOWERING_OPTIONS) else 0])
 
   def _set_headlight_lowering(self, value: str):
     ui_state.params.put("VolvoHeadlightLowering", HEADLIGHT_LOWERING_OPTIONS.index(value), block=True)
