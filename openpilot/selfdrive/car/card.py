@@ -119,6 +119,8 @@ class Car:
         self.CP.alternativeExperience |= 128  # Bit 7: spoof PA hands on wheel
       if self.params.get_bool("VolvoFlexrayBlinkers"):
         self.CP.alternativeExperience |= 256  # Bit 8: read the blinkers from the FlexRay box
+      if self.params.get_bool("VolvoHeadlightLowering"):
+        self.CP.alternativeExperience |= 512  # Bit 9: lower the headlights through the FlexRay box
 
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
     controller_available = self.CI.CC is not None and openpilot_enabled_toggle and not self.CP.dashcamOnly

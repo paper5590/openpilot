@@ -15,7 +15,7 @@ class TestVolvoSettings(OpenpilotTestCase):
 
   def test_settings_are_off_by_default_and_volvo_only(self):
     self.assertEqual(self._alternative_experience('POLESTAR_2'), 0)
-    for param, flag in (("VolvoDoubleTapCruise", 64), ("VolvoSpoofPAHandsOnWheel", 128), ("VolvoFlexrayBlinkers", 256)):
+    for param, flag in (("VolvoDoubleTapCruise", 64), ("VolvoSpoofPAHandsOnWheel", 128), ("VolvoFlexrayBlinkers", 256), ("VolvoHeadlightLowering", 512)):
       Params().put_bool(param, True, block=True)
       self.assertEqual(self._alternative_experience('POLESTAR_2'), flag)
       self.assertEqual(self._alternative_experience('TOYOTA_COROLLA_TSS2'), 0)

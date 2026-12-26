@@ -43,6 +43,10 @@ DESCRIPTIONS = {
     "Only with the FlexRay harness. With the blinker on above 20 mph (32 km/h), openpilot changes lane when you nudge the wheel " +
     "to that side. It can't see cars in your blind spot: always check yourself first."
   ),
+  "VolvoHeadlightLowering": tr_noop(
+    "Only with the FlexRay harness. Aims the low beam about 0.6 degrees lower while openpilot runs, so it dazzles " +
+    "others less. Back to normal when openpilot stops."
+  ),
 }
 
 
@@ -110,6 +114,12 @@ class TogglesLayout(Widget):
       "VolvoFlexrayBlinkers": (
         lambda: tr("FlexRay blinkers and lane changes"),
         DESCRIPTIONS["VolvoFlexrayBlinkers"],
+        "chffr_wheel.png",
+        True,
+      ),
+      "VolvoHeadlightLowering": (
+        lambda: tr("Lower headlights"),
+        DESCRIPTIONS["VolvoHeadlightLowering"],
         "chffr_wheel.png",
         True,
       ),
