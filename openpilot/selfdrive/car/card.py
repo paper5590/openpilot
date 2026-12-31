@@ -8,6 +8,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
 from opendbc.car.structs import car
 
+from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
@@ -18,6 +19,7 @@ from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
 from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.volvo import headlight_lowering
+from opendbc.car.volvo.values import VolvoFlags
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
@@ -57,6 +59,16 @@ def can_comm_callbacks(logcan: messaging.SubSocket, sendcan: messaging.PubSocket
     sendcan.send(can_list_to_can_capnp(msgs, msgtype='sendcan'))
 
   return can_recv, can_send
+
+
+def panda_has_fast_link() -> bool:
+  """Can the panda do 5 Mbit/s CAN-FD? That needs transmitter delay compensation, which comma's firmware doesn't have.
+  pandad only runs the firmware built from this source"""
+  try:
+    with open(os.path.join(BASEDIR, "panda/board/stm32h7/llfdcan.h")) as f:
+      return "FDCAN_DBTP_TDC" in f.read()
+  except OSError:
+    return False
 
 
 class Car:
@@ -120,6 +132,8 @@ class Car:
         self.CP.alternativeExperience |= 128  # Bit 7: spoof PA hands on wheel
       if self.params.get_bool("VolvoFlexrayBlinkers"):
         self.CP.alternativeExperience |= 256  # Bit 8: read the blinkers from the FlexRay box
+      if panda_has_fast_link():
+        self.CP.flags |= VolvoFlags.FLEXRAY_FAST_LINK.value
       # Bit 9: lower the headlights through the FlexRay box, bits 10-11: how much
       self.CP.alternativeExperience |= headlight_lowering.alt_exp(self.params.get("VolvoHeadlightLowering", return_default=True) or 0)
 
@@ -238,6 +252,7 @@ class Car:
       rec_send.flexrayRecording.framesRecorded = recording.frames_recorded
       rec_send.flexrayRecording.rate = recording.rate
       rec_send.flexrayRecording.lost = recording.lost
+      rec_send.flexrayRecording.slowLink = recording.slow_link
       self.pm.send('flexrayRecording', rec_send)
 
     if RD is not None:
