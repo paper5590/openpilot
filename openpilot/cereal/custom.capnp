@@ -17,6 +17,7 @@ struct FlexrayRecording @0x81c2f05a394cf4af {
   framesRecorded @2 :UInt16;  # of those, received in the last seconds
   rate @3 :Float32;           # Hz, the median of the recorded messages
   lost @4 :Float32;           # share of what the box should have sent that didn't arrive, 0-1
+  slowLink @5 :Bool;          # the box's link is at 2 Mbit/s: less fits
 
   enum State {
     off @0;
